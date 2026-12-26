@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ویرایشگر AHR</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#eef2f3, #10181b);
+  --paper: light-dark(#ffffff, #162126);
+  --line: light-dark(#d3dcdf, #2a3a41);
+  --text: light-dark(#1b2a30, #dde7ea);
+  --muted: light-dark(#5b6d74, #8ea1a9);
+  --accent: light-dark(#0b6e76, #3fb6bf);
+  --on-accent: light-dark(#ffffff, #0b1719);
+  --keyword: light-dark(#0b6e76, #56c7cf);
+  --string: light-dark(#96501a, #e5ab75);
+  --number: light-dark(#7a3b94, #cb9be0);
+  --error: light-dark(#b3261e, #ff8f85);
+  --error-bg: light-dark(#fbe3e1, #47211f);
+  --code: Consolas, "Cascadia Mono", "Segoe UI", Tahoma, monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 36%);
+  background: var(--bg); color: var(--text); font: 15px/1.6 "Segoe UI", Tahoma, sans-serif;
+}
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; }
+header .space { flex: 1; }
+button, select, input {
+  font: inherit; color: inherit; background: var(--paper);
+  border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px;
+}
+button { cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled), select:hover { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+#files { min-width: 11em; max-width: 60vw; }
+#state { color: var(--muted); }
+
+#scroller { overflow: auto; background: var(--paper); border-block: 1px solid var(--line); }
+#sheet { display: flex; min-width: 100%; min-height: 100%; width: max-content; }
+#gutter, #view, #code { margin: 0; font: 17px/30px var(--code); font-variant-ligatures: none; tab-size: 4; padding-block: 10px; }
+#gutter {
+  position: sticky; inset-inline-start: 0; z-index: 2; min-width: 3.2em; padding-inline: 10px;
+  background: var(--paper); border-inline-end: 1px solid var(--line);
+  color: var(--muted); text-align: end; user-select: none;
+}
+#gutter .bad { color: var(--error); }
+#stack { flex: 1; display: grid; }
+#view, #code { grid-area: 1 / 1; white-space: pre; padding-inline: 14px 40px; text-align: start; }
+#view div { height: 30px; }
+#view .bad { background: var(--error-bg); }
+#code {
+  width: 100%; height: 100%; border: 0; border-radius: 0; resize: none; overflow: hidden;
+  background: transparent; color: transparent; caret-color: var(--text); outline: 0; z-index: 1;
+}
+#code::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.k { color: var(--keyword); } .s { color: var(--string); } .n { color: var(--number); } .x { color: var(--error); } .c { color: var(--muted); }
+
+.bar { display: flex; align-items: center; gap: 12px; padding: 6px 16px; }
+.bar strong { font-weight: 600; }
+#status { color: var(--muted); flex: 1; }
+#result { display: flex; flex-direction: column; background: var(--paper); border-top: 1px solid var(--line); }
+#output { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 10px 16px; font: 16px/1.8 var(--code); white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; text-align: right; }
+#output .err { color: var(--error); } #output .in { color: var(--accent); }
+#ask { display: flex; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--line); }
+#ask[hidden] { display: none; }
+#ask input { flex: 1; min-width: 0; }
+
+dialog { background: var(--paper); color: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 20px; width: min(26em, 90vw); }
+dialog::backdrop { background: rgb(0 0 0 / .4); }
+dialog p { margin: 0 0 12px; }
+dialog input { width: 100%; margin-bottom: 14px; }
+dialog div { display: flex; gap: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <select id="files" aria-label="فایل"></select>
+  <button id="new">فایل تازه</button>
+  <button id="save" title="Ctrl+S">ذخیره</button>
+  <span id="state" role="status"></span>
+  <span class="space"></span>
+  <button id="direction" title="برای برنامه‌های انگلیسی">چپ‌به‌راست</button>
+  <button id="stop" disabled>توقف</button>
+  <button id="run" class="primary" title="Ctrl+Enter">اجرا</button>
+</header>
+
+<div id="scroller">
+  <div id="sheet">
+    <div id="gutter" aria-hidden="true"></div>
+    <div id="stack">
+      <pre id="view" aria-hidden="true"></pre>
+      <textarea id="code" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="کد برنامه"></textarea>
+    </div>
+  </div>
+</div>
+
+<div class="bar"><strong>خروجی</strong><span id="status" role="status">برای اجرا Ctrl+Enter را بزنید</span></div>
+<section id="result" aria-label="خروجی">
+  <pre id="output" tabindex="0"></pre>
+  <form id="ask" hidden>
+    <input id="answer" autocomplete="off" aria-label="پاسخ به برنامه" placeholder="پاسخ به برنامه را اینجا بنویسید">
+    <button>بفرست</button>
+  </form>
+</section>
+
+<dialog id="dialog">
+  <form method="dialog">
+    <p id="question"></p>
+    <input id="name" autocomplete="off" aria-labelledby="question">
+    <div><button id="yes" value="yes" class="primary"></button><button value="no" formnovalidate>انصراف</button></div>
+  </form>
+</dialog>
+
+<script type="application/json" id="config">__CONFIG__</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+if (location.protocol === "file:") {
+  document.body.textContent = "این صفحه مستقیم باز نمی‌شود. در پوشهٔ برنامه دستور python editor.py را اجرا کنید.";
+  document.body.style.cssText = "display: block; padding: 2em";
+  throw new Error("editor.py is not running");
+}
+const { token, keywords, soft } = JSON.parse($("config").textContent);
+const code = $("code"), output = $("output");
+const INDENT = "    ";
+let file = null, version = null, saved = "", badLine = 0, run = null;
+
+// ---------- ارتباط با سرور ----------
+async function api(path, body, extra) {
+  let response;
+  try {
+    response = await fetch(path, {
+      method: body ? "POST" : "GET", headers: { "X-Token": token },
+      body: body && JSON.stringify(body), ...extra,
+    });
+  } catch {
+    throw new Error("ارتباط با ویرایشگر قطع شد؛ editor.py را دوباره اجرا کنید");
+  }
+  const data = await response.json();
+  if (!response.ok) throw Object.assign(new Error(data.error), { status: response.status });
+  return data;
+}
+const guard = action => async (...args) => {
+  try { await action(...args); } catch (error) { setStatus(error.message); }
+};
+const setStatus = text => { $("status").textContent = text; };
+
+function ask(question, yes, withName) {
+  $("question").textContent = question;
+  $("yes").textContent = yes;
+  $("name").hidden = !withName;
+  $("name").required = withName;
+  $("name").value = "";
+  $("dialog").returnValue = "no";
+  $("dialog").showModal();
+  return new Promise(resolve => $("dialog").addEventListener("close", () =>
+    resolve($("dialog").returnValue === "yes" ? (withName ? $("name").value.trim() : true) : null), { once: true }));
+}
+
+// ---------- نمایش کد ----------
+const VERBS = ["PRINT", "IMPORT", "YIELD", "THROW", "DELETE", "TRY"]; // بعد از این‌ها «کن» می‌آید
+const TOKENS = /(?<c>#.*)|(?<q>""")|(?<s>[fف]?"(?:[^"\\]|\\.)*"|[fف]?«(?:[^»\\]|\\.)*»)|(?<x>["«].*)|(?<n>0[xXbB][\da-fA-F]+|\p{Nd}[\p{Nd}_]*(?:[.٫]\p{Nd}+)?(?:[eE][+-]?\d+)?)|(?<w>[\p{L}_][\p{L}\p{N}\p{M}_\u200c]*)/gu;
+const clean = word => word.replace(/\p{M}/gu, "").replaceAll("ي", "ی").replaceAll("ك", "ک").replace(/\u200c+$/, "");
+const kindOf = word => Object.hasOwn(keywords, clean(word)) ? keywords[clean(word)] : null;
+// «ناهمگام»، «ماکرو» و مانند آن فقط پیش از یک کلمهٔ دیگر رنگ می‌گیرند
+const softKind = (word, rest) => Object.hasOwn(soft, clean(word)) && /^[ \t]+[\p{L}_$]/u.test(rest) ? soft[clean(word)] : null;
+
+// یک خط را رنگ می‌کند؛ inText یعنی خط از وسط یک متن چندخطی """ شروع شده است
+function paintLine(text, inText) {
+  const line = document.createElement("div");
+  let end = 0, previous = null;
+  const add = (style, part) => {
+    if (!style) return line.append(part);
+    const span = document.createElement("span");
+    span.className = style;
+    span.textContent = part;
+    line.append(span);
+  };
+  const longText = from => { // تا """ پایانی یا آخر خط
+    const close = text.indexOf('"""', from);
+    inText = close < 0;
+    const stop = inText ? text.length : close + 3;
+    add("s", text.slice(end, stop));
+    end = stop;
+  };
+  if (inText) longText(0);
+  for (let match; !inText && (TOKENS.lastIndex = end, match = TOKENS.exec(text));) {
+    const { c, q, s, x, n, w } = match.groups;
+    const gap = text.slice(end, match.index);
+    const plain = w && gap.endsWith(".") && !gap.endsWith(".."); // بعد از نقطه کلمه‌ها نام معمولی‌اند
+    const kind = w && !plain && (kindOf(w) || softKind(w, text.slice(match.index + w.length)) || (clean(w) === "کن" && VERBS.includes(previous) && !gap.trim() ? "DO" : null));
+    add("", gap);
+    end = match.index;
+    if (q) longText(end + 3);
+    else {
+      add(c ? "c" : s ? "s" : x ? "x" : n ? "n" : kind ? "k" : "", match[0]);
+      end += match[0].length;
+    }
+    previous = kind;
+  }
+  add("", text.slice(end));
+  return [line, inText];
+}
+
+function render() {
+  const lines = code.value.split("\n");
+  let inText = false, painted;
+  $("view").replaceChildren(...lines.map(text => ([painted, inText] = paintLine(text, inText), painted)));
+  $("gutter").replaceChildren(...lines.map((_, i) => {
+    const number = document.createElement("div");
+    number.textContent = (i + 1).toLocaleString("fa-IR", { useGrouping: false });
+    return number;
+  }));
+  if (badLine) for (const id of ["view", "gutter"]) $(id).children[badLine - 1]?.classList.add("bad");
+  const dirty = code.value !== saved;
+  $("state").textContent = dirty ? "ذخیره نشده" : "";
+  document.title = (dirty ? "• " : "") + (file ?? "بدون نام") + " - ویرایشگر AHR";
+}
+
+// ---------- فایل‌ها ----------
+async function refreshFiles() {
+  const { files } = await api("/files");
+  $("files").replaceChildren(...files.map(name => new Option(name.slice(0, -4), name)));
+  if (!file) $("files").prepend(new Option("بدون نام", ""));
+  $("files").value = file ?? "";
+  return files;
+}
+function show(name, text, newVersion) {
+  file = name; version = newVersion; badLine = 0;
+  code.value = text;
+  if (!run) { output.replaceChildren(); setStatus("برای اجرا Ctrl+Enter را بزنید"); }
+  saved = code.value;
+  code.setSelectionRange(0, 0);
+  $("scroller").scrollTo(0, 0);
+  history.replaceState(null, "", name ? "#" + encodeURIComponent(name) : "#");
+  render();
+}
+async function open(name) {
+  const data = await api("/file?name=" + encodeURIComponent(name));
+  show(name, data.code, data.version);
+}
+const mayLeave = async () => code.value === saved ||
+  await ask("تغییرات این فایل ذخیره نشده است. بدون ذخیره ادامه می‌دهید؟", "ادامه بدون ذخیره", false);
+
+async function askName() {
+  let name = await ask("نام فایل:", "ساختن", true);
+  if (name && !name.endsWith(".ahr")) name += ".ahr";
+  return name;
+}
+async function save() {
+  const name = file ?? await askName();
+  if (!name) return;
+  const text = code.value;
+  const body = { name, code: text, version: file ? version : null };
+  let result;
+  try {
+    result = await api("/save", body);
+  } catch (error) {
+    if (error.status !== 409) throw error;
+    const question = file
+      ? "این فایل بیرون از ویرایشگر عوض شده است. نسخهٔ شما جای آن را بگیرد؟"
+      : `فایل «${name}» از قبل وجود دارد. جایگزین شود؟`;
+    if (!await ask(question, "جایگزین کن", false)) return;
+    result = await api("/save", { ...body, force: true });
+  }
+  file = name; version = result.version; saved = text;
+  history.replaceState(null, "", "#" + encodeURIComponent(name));
+  await refreshFiles();
+  render();
+  setStatus("ذخیره شد");
+}
+async function createFile() {
+  if (!await mayLeave()) return;
+  const name = await askName();
+  if (!name) return;
+  let result;
+  try {
+    result = await api("/save", { name, code: "", version: null });
+  } catch (error) {
+    throw error.status === 409 ? new Error(`فایل «${name}» از قبل وجود دارد`) : error;
+  }
+  show(name, "", result.version);
+  await refreshFiles();
+  code.focus();
+}
+
+// ---------- اجرا ----------
+function print(kind, text) {
+  const atEnd = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
+  const span = document.createElement("span");
+  span.className = kind;
+  span.textContent = text;
+  output.append(span);
+  if (atEnd) output.scrollTop = output.scrollHeight;
+}
+function setRunning(running) {
+  $("stop").disabled = !running;
+  if (!running && $("ask").contains(document.activeElement)) code.focus({ preventScroll: true });
+  if (!running) $("ask").hidden = true;
+}
+async function start() {
+  output.replaceChildren();
+  badLine = 0;
+  render();
+  setStatus("در حال اجرا…");
+  const mine = run = { id: null, stopped: false };
+  let errors = "";
+  try {
+    mine.id = (await api("/run", { code: code.value })).id;
+    if (run !== mine) return;
+    setRunning(true);
+    const began = performance.now();
+    for (let from = 0, done = false; !done;) {
+      const data = await api(`/output?id=${mine.id}&from=${from}`);
+      if (run !== mine) return;
+      for (const [kind, text] of data.events) {
+        print(kind, text);
+        if (kind === "err") errors += text;
+      }
+      from = data.next;
+      done = data.done;
+      if (!done) {
+        // برنامه‌های کوتاه پیش از این تمام می‌شوند و کادر پاسخ چشمک نمی‌زند
+        if ($("ask").hidden && performance.now() - began > 300) {
+          $("ask").hidden = false;
+          $("answer").focus();
+        }
+        await new Promise(resolve => setTimeout(resolve, 80));
+      }
+    }
+  } catch (error) {
+    if (run === mine) { setRunning(false); run = null; }
+    throw error;
+  }
+  run = null;
+  setRunning(false);
+  const line = errors.match(/^\[AHR\] خط (\d+):/m);
+  if (line) {
+    badLine = Number(line[1]);
+    render();
+    $("view").children[badLine - 1]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  setStatus(mine.stopped ? "برنامه را متوقف کردید" : errors ? "برنامه با خطا متوقف شد" : "اجرا تمام شد");
+}
+async function stop() {
+  if (!run?.id) return;
+  run.stopped = true;
+  await api("/stop", { id: run.id });
+}
+
+// ---------- نوشتن ----------
+const insert = text => document.execCommand("insertText", false, text); // Ctrl+Z را سالم نگه می‌دارد
+const indentOf = line => line.match(/^[ \t]*/)[0];
+const firstKind = line => {
+  const word = line.trim().split(/[\s("«]/)[0];
+  return kindOf(word) || softKind(word, line.trim().slice(word.length));
+};
+const lastKind = line => kindOf(line.trim().split(/\s+/).pop());
+const OPENERS = ["IF", "WHILE", "FOR", "ELSE", "FUNCTION", "STATIC", "CLASS", "STRUCT", "ENUM", "TRAIT",
+  "MATCH", "CASE", "TRY", "CATCH", "FINALLY", "WITH", "ASYNC", "MACRO"];
+const CLOSERS = ["END", "ELSE", "CASE", "CATCH", "FINALLY"]; // یک پله عقب‌تر از بدنهٔ قبلی می‌آیند
+const opens = line => OPENERS.includes(firstKind(line)) && lastKind(line) !== "END" && !/=>\s*\S/.test(line);
+
+function newLine() {
+  const at = code.selectionStart;
+  const begin = code.value.lastIndexOf("\n", at - 1) + 1;
+  const line = code.value.slice(begin, at);
+  let indent = indentOf(line);
+  // «پایان»، «وگرنه»، «حالت» و مانند آن را یک پله عقب می‌آورد، اگر هنوز هم‌ردیف بدنه باشند
+  if (at === code.selectionEnd && CLOSERS.includes(firstKind(line))) {
+    const before = code.value.slice(0, begin).split("\n").filter(l => l.trim()).pop() ?? "";
+    const body = indentOf(before) + (opens(before) ? INDENT : "");
+    const shortCase = firstKind(before) === "CASE" && !opens(before); // حالت ... => دستور
+    if (indent === body && indent.endsWith(INDENT) && !shortCase) {
+      indent = indent.slice(INDENT.length);
+      code.setSelectionRange(begin, at);
+      insert(indent + line.trim());
+    }
+  }
+  insert("\n" + indent + (opens(line) ? INDENT : ""));
+}
+
+code.addEventListener("input", () => { badLine = 0; render(); });
+code.addEventListener("keydown", event => {
+  if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return;
+  if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); newLine(); }
+  else if (event.key === "Tab" && !event.shiftKey) { event.preventDefault(); insert(INDENT); }
+  else if (event.code === "Space" && event.shiftKey) { event.preventDefault(); insert("\u200c"); }
+});
+// event.code به چیدمان صفحه‌کلید وابسته نیست و با کیبورد فارسی هم کار می‌کند
+document.addEventListener("keydown", event => {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || $("dialog").open) return;
+  if (event.code === "KeyS") { event.preventDefault(); guard(save)(); }
+  else if (event.key === "Enter") { event.preventDefault(); guard(start)(); }
+});
+
+$("run").onclick = guard(start);
+$("stop").onclick = guard(stop);
+$("save").onclick = guard(save);
+$("new").onclick = guard(createFile);
+$("files").onchange = guard(async () => {
+  const name = $("files").value;
+  try { if (await mayLeave()) await open(name); }
+  finally { await refreshFiles(); }
+});
+$("direction").onclick = () => {
+  const ltr = $("scroller").dir !== "ltr";
+  $("scroller").dir = ltr ? "ltr" : "rtl";
+  $("direction").textContent = ltr ? "راست‌به‌چپ" : "چپ‌به‌راست";
+  code.focus();
+};
+$("ask").onsubmit = guard(async event => {
+  event.preventDefault();
+  if (!run?.id) return;
+  const text = $("answer").value;
+  $("answer").value = "";
+  print("in", text + "\n");
+  await api("/input", { id: run.id, text });
+});
+addEventListener("beforeunload", event => { if (code.value !== saved) event.preventDefault(); });
+addEventListener("pagehide", () => { if (run?.id) api("/stop", { id: run.id }, { keepalive: true }).catch(() => {}); });
+
+guard(async () => {
+  render();
+  const files = await refreshFiles();
+  let wanted = "";
+  try { wanted = decodeURIComponent(location.hash.slice(1)); } catch {}
+  const first = files.includes(wanted) ? wanted : files.includes("سلام.ahr") ? "سلام.ahr" : files[0];
+  if (first) await open(first);
+  await refreshFiles();
+  code.focus();
+})();
+</script>
+</body>
+</html>
