@@ -409,6 +409,8 @@ def _translate(exc):
         return Khata, "مهلت تمام شد"
     if isinstance(exc, ModuleNotFoundError):
         name = (exc.name or "").split(".")[0]
+        if sys.flags.isolated:  # پایتون همراه exe کتابخانه نصب نمی‌کند
+            return NameProblem, f"کتابخانهٔ پایتون «{name}» همراه این exe نیست؛ برنامه را با پایتون نصب‌شده اجرا کنید یا بسازید"
         return NameProblem, f"کتابخانهٔ پایتون «{name}» نصب نیست؛ در ترمینال بنویسید: python -m pip install {name}"
     if isinstance(exc, FileNotFoundError):
         return FileProblem, f"فایل «{exc.filename}» پیدا نشد"
@@ -693,6 +695,9 @@ def question(value, inside):
     raise ValueProblem(f"مقدار ناموفق: {to_text(value)}")
 
 
+PY_DATA = {str, bytes, int, float, list, tuple, dict, set}
+
+
 def get_attribute(obj, name):
     methods = METHODS.get(type(obj))
     if methods is not None:
@@ -713,6 +718,9 @@ def get_attribute(obj, name):
         method = METHODS.get(base, {}).get(flat(name))
         if method is not None:
             return functools.partial(method, obj)
+    # روش‌های خود پایتون، مثل "سلام".encode("utf-8")، برای کار با کتابخانه‌هایش
+    if type(obj) in PY_DATA and name.isascii() and not name.startswith("_") and hasattr(obj, name):
+        return getattr(obj, name)
     owner = f"«{shown(obj.__name__)}»" if isinstance(obj, type) else type_name(obj)
     raise NameProblem(f"{owner} چیزی به نام «{shown(name)}» ندارد")
 

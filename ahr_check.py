@@ -405,7 +405,9 @@ class Types:
 
 
 # ---------- مالکیت ----------
-MUTATORS = {"افزودن", "گسترش", "درج", "حذف", "بردار", "مرتب", "وارونه", "پاک", "به_روز"}
+MUTATORS = {"افزودن", "گسترش", "درج", "حذف", "بردار", "مرتب", "وارونه", "پاک", "به_روز",
+            "append", "extend", "insert", "remove", "pop", "sort", "reverse", "clear", "update", "add", "discard",
+            "popitem", "setdefault"}
 
 
 class State:

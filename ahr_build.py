@@ -20,8 +20,11 @@ from ahr_runtime import AHRError
 HERE = Path(__file__).resolve().parent
 CORE = ["ahr.py", "ahr_runtime.py", "ahr_check.py"]
 TOOLS = ["ahr_build.py", "editor.py", "editor.html"]
-SKIP_LIB = {"test", "idlelib", "tkinter", "turtledemo", "site-packages", "ensurepip", "__pycache__", "lib2to3"}
-SKIP_DLL = {"_tkinter.pyd", "tcl90.dll", "tcl9tk90.dll", "tcl86t.dll", "tk86t.dll", "libtommath.dll", "python.cat"}
+SKIP_LIB = {"test", "idlelib", "turtledemo", "site-packages", "ensurepip", "__pycache__", "lib2to3"}
+SKIP_DLL = {"python.cat"}
+# فقط برنامه‌ای که پنجره دارد این‌ها را همراه می‌برد تا exeهای دیگر کوچک بمانند
+WINDOW_DLL = {"_tkinter.pyd", "tcl90.dll", "tcl9tk90.dll", "tcl86t.dll", "tk86t.dll", "libtommath.dll", "zlib1.dll"}
+WINDOW_LIB = {"tkinter", "turtle"}
 
 LAUNCHER = r'''
 using System;
@@ -211,7 +214,7 @@ def build(source, output=None):
             if add_package(archive, name):
                 extra.append(name)
 
-    return make_exe(Path(output or source.with_suffix(".exe")).resolve(), fill), extra
+    return make_exe(Path(output or source.with_suffix(".exe")).resolve(), fill, bool(packages & WINDOW_LIB)), extra
 
 
 def bundle(output):
@@ -221,10 +224,10 @@ def bundle(output):
         for name in TOOLS:
             archive.write(HERE / name, name)
 
-    return make_exe(Path(output).resolve(), fill)
+    return make_exe(Path(output).resolve(), fill, True)
 
 
-def make_exe(output, fill):
+def make_exe(output, fill, window):
     if sys.platform != "win32":
         raise AHRError("ساخت exe فقط در ویندوز ممکن است")
     if output.exists() and b"AHR-LAUNCHER" not in output.read_bytes()[-4096:]:
@@ -240,8 +243,9 @@ def make_exe(output, fill):
             for name in ("python.exe", "python3.dll", f"{version}.dll", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt"):
                 if (base / name).is_file():
                     archive.write(base / name, name)
+            skip = SKIP_DLL if window else SKIP_DLL | WINDOW_DLL
             for file in (base / "DLLs").iterdir():
-                if file.is_file() and file.name not in SKIP_DLL:
+                if file.is_file() and file.name not in skip:
                     archive.write(file, "DLLs/" + file.name)
             library = base / f"{version}.zip"  # وقتی خود ahr.exe سازنده است، کتابخانه از قبل بسته‌بندی شده
             if not library.is_file():
